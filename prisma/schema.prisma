@@ -3112,6 +3112,26 @@ model WebTestimonial {
   updatedAt    DateTime @updatedAt
 }
 
+/// The impact counters on the public home page. Previously a hard-coded array
+/// in the website's Home.jsx, which meant a developer, a commit and a deploy
+/// every time the institute revised a figure.
+model WebImpactStat {
+  id           Int      @id @default(autoincrement())
+  label        String
+  value        Int
+  /// Rendered before the number, e.g. the rupee sign.
+  prefix       String?
+  /// Rendered after the number, e.g. "+" or " cr".
+  suffix       String?
+  /// Ascending display order in the grid.
+  position     Int      @default(0)
+  publishState String   @default("PUBLISHED")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([publishState, position])
+}
+
 model WebOrg {
   id           Int      @id @default(autoincrement())
   name         String

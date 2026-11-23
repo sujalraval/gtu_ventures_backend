@@ -72,4 +72,7 @@ websiteManagementRouter.use('/board', boardRoutes);
 import statsRoutes from './stats/stats.routes';
 websiteManagementRouter.use('/stats', statsRoutes);
 
+import impactStatsRoutes from './impact-stats/impact-stats.routes';
+websiteManagementRouter.use('/impact-stats', impactStatsRoutes);
+
 export default websiteManagementRouter;
