@@ -176,6 +176,17 @@ app.get('/api/health', (req: Request, res: Response) => {
   });
 });
 
+// An /api path that matched no route is a missing endpoint, not a page. Without
+// this it falls through to the SPA handler below and answers 200 with
+// index.html, so a client calling a route that does not exist gets HTML and a
+// success status — which is how a whole set of unported endpoints went unnoticed.
+app.use('/api', (req: Request, res: Response) => {
+  res.status(404).json({
+    success: false,
+    error: `No API route for ${req.method} ${req.originalUrl}`,
+  });
+});
+
 // Handle SPA routing - Send all other requests to index.html if it exists
 app.get(/.*/, (req: Request, res: Response) => {
   const indexPath = path.join(__dirname, '../public/index.html');

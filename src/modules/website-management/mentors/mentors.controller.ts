@@ -3,7 +3,29 @@ import { Request, Response } from 'express';
 import prisma from '../../../lib/prisma';
 
 class MentorsController {
+  /**
+   * The public mentor directory.
+   *
+   * Published rows only. This endpoint is unauthenticated and is what the
+   * website renders, so it must not serve a mentor who is still a draft, is
+   * under review, or has been archived - mentor onboarding turns on exactly
+   * that distinction, and before this filter existed every row was served
+   * whatever its publishState said.
+   */
   async getAll(req: Request, res: Response) {
+    try {
+      const mentors = await prisma.webMentor.findMany({
+        where: { publishState: 'PUBLISHED' },
+        orderBy: { id: 'desc' }
+      });
+      res.json(mentors);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  }
+
+  /** Every mentor whatever its state, for the CMS list. Admin only. */
+  async getAllAdmin(req: Request, res: Response) {
     try {
       const mentors = await prisma.webMentor.findMany({
         orderBy: { id: 'desc' }

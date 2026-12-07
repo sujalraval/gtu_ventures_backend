@@ -25,7 +25,12 @@ import mediaRoutes from './media/media.routes';
 websiteManagementRouter.use('/media', mediaRoutes);
 
 import mentorsRoutes from './mentors/mentors.routes';
+import mentorApplicationsRoutes from './mentor-applications/mentor-applications.routes';
 websiteManagementRouter.use('/mentors', mentorsRoutes);
+// Mentor self-onboarding. Mounted alongside the directory it publishes into,
+// but a separate path: '/mentor-applications/apply' is public, while the rest
+// of this subtree is the admin review queue.
+websiteManagementRouter.use('/mentor-applications', mentorApplicationsRoutes);
 
 import mousRoutes from './mous/mous.routes';
 websiteManagementRouter.use('/mous', mousRoutes);

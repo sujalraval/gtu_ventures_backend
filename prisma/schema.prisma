@@ -234,6 +234,22 @@ model ApplicationReview {
   uspNote          String?
   comments         String
   recommendation   String
+  /// Per-criterion reviewer comments, keyed by the criterion key
+  /// ("screening", "business", ...). Nullable: reviews recorded before this
+  /// existed simply have none, and `comments` remains the stage-level note.
+  criteriaComments    Json?
+  /// The assessment outcome. Null until a reviewer records one, which keeps
+  /// every review written before this existed honestly unassessed rather than
+  /// silently counted as something.
+  assessmentResult    AssessmentResult?
+  resultSource        AssessmentResultSource?
+  /// Why the reviewer departed from what the score rule proposed.
+  overrideReason      String?
+  /// What the configured rule would have produced, kept beside the recorded
+  /// result so a later audit can see both.
+  ruleSuggestedResult AssessmentResult?
+  /// Mandatory criteria left unscored at submission, if any.
+  missingCriteria     String[]
   createdAt        DateTime           @default(now())
   updatedAt        DateTime           @updatedAt
   application      StartupApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
@@ -2569,6 +2585,11 @@ model Event {
   registrationFields   Json? // [{ key, label, type, required, options[] }] — extra fields on the public registration form
   certificateTemplate  Json? // { enabled, title, programmeLine, bodyText, accentColor, logos[], signatories[] }
   registrationOptions  Json? // { phone, organization, designation } — show/hide the built-in optional fields
+  /// Post-event write-up shown on the public event page once published.
+  reportSummary        String?     @db.Text
+  /// NULL while the report is still being drafted; the public page hides
+  /// the report and its photos until this is set.
+  reportPublishedAt    DateTime?
   organiserName        String?
   organiserEmail       String?
   createdBy            String
@@ -2586,6 +2607,7 @@ model Event {
   scores              StartupScore[]        @relation("EventScores")
   screeningCandidates ScreeningCandidate[]  @relation("EventScreeningCandidates")
   screeningNotes      ScreeningJudgeNote[]  @relation("EventScreeningNotes")
+  photos              EventPhoto[]          @relation("EventPhotos")
 }
 
 model EventRegistration {
@@ -4326,4 +4348,112 @@ model SchemeCommitteeMandate {
   @@unique([schemeId, name])
   @@index([schemeId])
   @@index([deletedAt])
+}
+
+/// Photographs attached to an event's post-event report. Separate rows rather
+/// than a JSON column so a caption can be edited and the order changed without
+/// rewriting the whole set.
+model EventPhoto {
+  id        String   @id @default(uuid())
+  eventId   String
+  url       String
+  caption   String?
+  /// Ascending display order in the gallery.
+  position  Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  event Event @relation("EventPhotos", fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([eventId, position])
+}
+
+/// Status of a mentor's self-onboarding application.
+///
+/// Deliberately separate from the ERP's ApplicationStatus: a mentor is not a
+/// startup applicant, carries none of the scheme/stage machinery, and must not
+/// appear in any of the startup review queues or reports.
+enum MentorApplicationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+/// A mentor applying to be listed on the website.
+///
+/// Why this is its own table rather than a DRAFT WebMentor row: a submission
+/// from the public is untrusted input awaiting a decision, while WebMentor is
+/// the published directory. Keeping them apart means an unreviewed submission
+/// can never be rendered by a query that forgets to filter on publishState, and
+/// a rejection leaves an auditable record instead of a deleted row.
+///
+/// It is also outside the ERP entirely — mentors are not startup users, and
+/// their data stays out of the application/review tables by design.
+///
+/// The applicant-supplied fields mirror WebMentor's shape so that approving an
+/// application is a copy rather than a translation.
+model MentorApplication {
+  id Int @id @default(autoincrement())
+
+  name        String
+  email       String
+  phone       String?
+  designation String?
+  org         String?
+  industry    String?
+  years       String?
+  bio         String?
+  expertise   Json? // Array of strings
+  support     Json? // Array of strings
+  mtype       Json? // Array of strings
+  engagement  String?
+  mode        String?
+  sectors     String?
+  languages   String?
+  linkedin    String?
+  website     String?
+  photo       String?
+
+  status     MentorApplicationStatus @default(PENDING)
+  /// Admin-only. Carries the reason for a rejection; never served publicly.
+  reviewNote String?
+  reviewedAt DateTime?
+  reviewedBy Int?
+  /// The WebMentor row created on approval. Set once, so the queue can link to
+  /// the live profile and a repeated approval cannot create a duplicate entry.
+  publishedMentorId Int?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status, createdAt])
+}
+
+/// A consent an applicant or other data subject gave, with the exact wording
+/// they were shown.
+///
+/// The wording is stored, not referenced: consent is to what was said, and a
+/// record pointing at "the current privacy notice" proves nothing once that
+/// notice has been revised. `noticeVersion` says which version, `noticeText`
+/// says what it actually read.
+///
+/// A declined optional purpose is stored as `granted: false` rather than left
+/// out - "they said no" and "we never asked" are different facts, and only one
+/// of them is a defence. Withdrawal sets `withdrawnAt` instead of deleting the
+/// row, for the same reason.
+model ConsentRecord {
+  id            String    @id @default(uuid())
+  subjectType   String
+  subjectId     String
+  purpose       String
+  noticeText    String?
+  noticeVersion String?
+  granted       Boolean   @default(true)
+  grantedAt     DateTime  @default(now())
+  withdrawnAt   DateTime?
+  channel       String?
+  ip            String?
+
+  @@index([subjectType, subjectId])
+  @@index([purpose])
 }

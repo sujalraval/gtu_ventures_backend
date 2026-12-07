@@ -5,6 +5,7 @@ import { BadRequestError, NotFoundError } from '../../common/utils/apiError';
 import { config } from '../../common/config/env';
 import { sendEmail } from '../../common/utils/mailer';
 import { sseManager } from '../../lib/sseManager';
+import * as ApplicantConsent from './applicant-consent.service';
 
 /**
  * Written into schemeId when a draft is saved with no scheme picked. It is not
@@ -147,6 +148,125 @@ export class ApplicationsService {
       mainSectorName: sectorMap.get(application.mainSector || "") || application.mainSector || "N/A",
       subSectorNames: (application.subSectors || []).map((sid: any) => subSectorMap.get(sid) || sid)
     };
+  }
+
+  /**
+   * The public entry point: an applicant fills Form A and submits it without
+   * logging in first.
+   *
+   * Before this existed, /apply was a login page, so applying required already
+   * having an account - which an applicant does not. This creates the account
+   * from the form and hands straight over to submitFormA. Everything
+   * downstream - validation, the application record, the admin review workflow
+   * - is unchanged; this only removes the account setup the applicant used to
+   * have to do first.
+   *
+   * The account is created without a password. The applicant signs in later
+   * with the same email through the existing OTP flow.
+   */
+  static async submitPublicFormA(data: any, meta: { ip?: string | null } = {}) {
+    const email = String(data?.email || data?.primaryEmail || '').trim().toLowerCase();
+    if (!email) throw new BadRequestError('Email is required');
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+      throw new BadRequestError('Please enter a valid email address');
+    }
+
+    let user = await prisma.user.findUnique({ where: { email } });
+
+    if (user && user.role !== 'STARTUP') {
+      // An admin or staff address must not be turned into an applicant.
+      throw new BadRequestError(
+        'This email is registered as a staff account. Please apply with a different address.',
+      );
+    }
+
+    /**
+     * The data-protection consent, checked before anything is written.
+     *
+     * Enforced here rather than inside submitFormA, which the authenticated
+     * flow also calls: that path has no consent UI yet, so gating it there
+     * would reject every submission the existing startup portal makes. The
+     * public form is where the notice is shown, so it is where the check
+     * belongs until Form A itself carries the notice for both paths.
+     *
+     * A draft is not asked for consent - you consent when you submit, not
+     * while you are still typing.
+     */
+    const consentNotice = data?.isDraft
+      ? null
+      : await ApplicantConsent.assertAccepted(data?.consents);
+
+    if (!user) {
+      user = await prisma.$transaction(async (tx) => {
+        const created = await tx.user.create({
+          data: { email, name: data?.fullName || null, role: 'STARTUP' },
+        });
+        await tx.startupProfile.create({ data: { userId: created.id } });
+        return created;
+      });
+    }
+
+    // Trust the server-side marker left by a public OTP verification, not a
+    // flag from the client - anyone can set a boolean in a request body.
+    const verified = await prisma.verificationToken.findFirst({
+      where: {
+        userId: user.id,
+        type: 'PUBLIC_EMAIL_VERIFIED',
+        expiresAt: { gt: new Date() },
+      },
+    }).catch(() => null);
+
+    // submitFormA already refuses to overwrite an application that has moved
+    // past DRAFT, so a second submission on the same email is rejected there.
+    const application = await this.submitFormA(user.id, {
+      ...data,
+      email,
+      isEmailVerified: !!verified,
+    });
+
+    // Recorded only once the application is stored, so a consent row never
+    // outlives a submission that failed.
+    if (consentNotice) {
+      await ApplicantConsent.recordAccepted(consentNotice, {
+        subjectId: user.id,
+        accepted: data?.consents,
+        channel: 'PUBLIC_FORM_A',
+        ip: meta.ip ?? null,
+      }).catch((err) =>
+        // The application is already saved and valid. Losing the consent row
+        // is a record-keeping failure to investigate, not a reason to tell the
+        // applicant their submission failed and have them send it twice.
+        console.error('[PUBLIC APPLY] consent record failed', user!.id, err),
+      );
+    }
+
+    // Confirmation doubles as verification: signing in with the OTP sent to
+    // this address is what flips isEmailVerified, so a fake address simply
+    // never gets past the inbox. Fire-and-forget - a mail failure must not
+    // lose a submitted application.
+    if (!data?.isDraft) {
+      const appNo = (application as any)?.applicationNo || 'pending allocation';
+      // APP_URL is the ERP origin, which is where /apply/login lives. GUSEC
+      // uses ALLOWED_ORIGINS[0] here because it has no APP_URL; relying on
+      // that order would silently send applicants to the public website -
+      // which has no sign-in page - the moment the origins are reordered.
+      const portal = config.APP_URL || '';
+      const html = `
+        <div style="font-family: sans-serif; padding: 20px; max-width: 560px;">
+          <h2 style="color:#2D3748;">Application received</h2>
+          <p>Thank you for applying to GTU Ventures. We have your application.</p>
+          <p><strong>Application number:</strong> ${appNo}</p>
+          <p>To track its progress, sign in with this email address${portal ? ` at <a href="${portal}/apply/login">${portal}/apply/login</a>` : ''}. We will email you a one-time code - no password needed.</p>
+          <p style="margin-top:20px;font-size:12px;color:#718096;">If you did not submit this application, you can ignore this email.</p>
+        </div>`;
+      sendEmail(
+        email,
+        `Application received${appNo !== 'pending allocation' ? ` - ${appNo}` : ''}`,
+        html,
+      ).catch((err) => console.error('[PUBLIC APPLY] confirmation email failed', email, err));
+    }
+
+    return { application, userId: user.id, email };
   }
 
   static async submitFormA(userId: string, data: any) {

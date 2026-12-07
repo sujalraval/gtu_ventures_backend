@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { EventsService } from './events.service';
 import asyncHandler from '../../common/utils/asyncHandler';
 import { NotFoundError } from '../../common/utils/apiError';
+import { getPublicReport } from './report.service';
 
 export class EventsController {
   static getAll = asyncHandler(async (req: Request, res: Response) => {
@@ -66,6 +67,9 @@ export class EventsController {
       },
       organiserName: event.organiserName,
       organiserEmail: event.organiserEmail,
+      // null until an admin publishes the write-up, so the website renders
+      // nothing rather than an empty "Event report" heading.
+      report: await getPublicReport(event.id),
     };
     res.json({ success: true, data: publicDetails });
   });

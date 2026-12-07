@@ -10,6 +10,7 @@ import scorecardRoutes from './scorecard.routes';
 import screeningRoutes from './screening.routes';
 import collateralRoutes from './collateral.routes';
 import certificateRoutes from './certificates.routes';
+import reportRoutes from './report.routes';
 import { PitchDeckController } from './pitchdeck.controller';
 
 const router = Router();
@@ -63,6 +64,9 @@ router.use('/screening', screeningRoutes);
 router.use('/:eventId/collateral', collateralRoutes);
 
 router.use('/:eventId/certificates', certificateRoutes);
+
+// Post-event write-up and photo gallery.
+router.use('/:eventId/report', reportRoutes);
 
 // Startup: my pitch deck submissions across all events
 router.get('/my-pitchdecks', authenticate, authorize(['STARTUP']), PitchDeckController.getMySubmissions);

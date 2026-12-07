@@ -1,7 +1,7 @@
-import { PrismaClient } from '@prisma/client';
-
-const prisma = new PrismaClient();
-
+// The shared client, not `new PrismaClient()`. Prisma 7 requires a driver
+// adapter, which src/lib/prisma configures; a bare constructor throws
+// PrismaClientInitializationError before the script does anything.
+import prisma from '../src/lib/prisma';
 async function main() {
   const stateId = 'f7635293-6a58-450f-a3e3-72782e5b4ce8'; // Gujarat
   

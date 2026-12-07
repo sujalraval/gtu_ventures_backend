@@ -4,8 +4,34 @@ import asyncHandler from '../../common/utils/asyncHandler';
 import { SubmitFormBSchema, SubmitFormCSchema } from './applications.schema';
 import { sseManager } from '../../lib/sseManager';
 import { BadRequestError } from '../../common/utils/apiError';
+import * as ApplicantConsent from './applicant-consent.service';
 
 export class ApplicationsController {
+  /**
+   * The consent wording the public form must show.
+   *
+   * Public, like the form itself, and read-only: it returns the notice and
+   * nothing about anybody. Served rather than written into the frontend so
+   * that the wording shown and the wording recorded are the same text.
+   */
+  static consentNotice = asyncHandler(async (_req: Request, res: Response) => {
+    const notice = await ApplicantConsent.notice();
+    res.json({ success: true, data: notice });
+  });
+
+  /** Form A submitted from the public site, with no account yet. */
+  static submitPublicFormA = asyncHandler(async (req: Request, res: Response) => {
+    const result = await ApplicationsService.submitPublicFormA(req.body, {
+      ip: req.ip ?? null,
+    });
+    res.status(201).json({
+      success: true,
+      data: result.application,
+      email: result.email,
+      message: 'Application submitted successfully',
+    });
+  });
+
   static getMyApplication = asyncHandler(async (req: Request, res: Response) => {
     const userId = (req as any).user.id;
     const application = await ApplicationsService.getByUserId(userId);
